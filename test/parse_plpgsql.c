@@ -212,10 +212,12 @@ test_catalog_aware_plpgsql_parse(void)
 	size_t type_oid_lookups = context.type_oid_lookups;
 	const char *composite_sql =
 		"CREATE FUNCTION custom_composite() RETURNS text LANGUAGE plpgsql AS "
-		"$$ DECLARE value public.foo; BEGIN RETURN NULL; END $$";
+		"$$ DECLARE value public.foo; other public.dz_sumthing; "
+		"BEGIN RETURN NULL; END $$";
 	result = pg_query_parse_plpgsql_with_catalog(composite_sql, &catalog);
 	valid = result.error == NULL && result.plpgsql_funcs != NULL
-		&& strstr(result.plpgsql_funcs, "PLpgSQL_rec") != NULL
+		&& strstr(result.plpgsql_funcs, "\"rectypeid\":900003,\"refname\":\"value\"") != NULL
+		&& strstr(result.plpgsql_funcs, "\"rectypeid\":900004,\"refname\":\"other\"") != NULL
 		&& context.type_oid_lookups > type_oid_lookups;
 	if (!valid && result.error != NULL)
 		printf("Catalog composite parse failed: %s\n", result.error->message);
