@@ -13,6 +13,7 @@
 typedef struct {
 	uint32_t namespace_oid;
 	uint32_t type_oid;
+	const char *type_name;
 	uint32_t shadow_type_oid;
 	size_t namespace_lookups;
 	size_t catalog_namespace_lookups;
@@ -57,12 +58,12 @@ write_test_type(const TestCatalogContext *catalog,
 				const char *type_name,
 				PgQueryPlpgsqlTypeMetadata *type)
 {
-	if (strcmp(type_name, "state") == 0)
+	if (strcmp(type_name, catalog->type_name) == 0)
 	{
 		*type = (PgQueryPlpgsqlTypeMetadata) {
 			.oid = catalog->type_oid,
 			.namespace_oid = catalog->namespace_oid,
-			.name = "state",
+			.name = catalog->type_name,
 			.length = -1,
 			.by_value = false,
 			.type_kind = 'e',
@@ -117,7 +118,7 @@ test_lookup_type_by_name(void *context, const char *schema_name,
 		else if (strcmp(schema_name, "pg_catalog") == 0)
 			catalog->qualified_int4_lookups++;
 	}
-	if (strcmp(type_name, "state") == 0)
+	if (strcmp(type_name, catalog->type_name) == 0)
 	{
 		if (schema_name != NULL
 			&& strcmp(schema_name, "application_types") != 0)
@@ -152,7 +153,7 @@ test_lookup_type_by_oid(void *context, uint32_t type_oid,
 
 	catalog->type_oid_lookups++;
 	if (type_oid == catalog->type_oid)
-		type_name = "state";
+		type_name = catalog->type_name;
 	else if (type_oid == catalog->shadow_type_oid)
 		type_name = "int4";
 	else if (type_oid == 900003)
@@ -174,11 +175,41 @@ test_catalog_error(void *context)
 }
 
 static bool
+test_shadowed_trigger_return_types(TestCatalogContext *context,
+								  const PgQueryPlpgsqlCatalog *catalog)
+{
+	const char *names[] = {"trigger", "event_trigger"};
+
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	{
+		char sql[256];
+		PgQueryPlpgsqlParseResult result;
+		bool valid;
+
+		context->type_name = names[i];
+		snprintf(sql, sizeof(sql),
+				 "CREATE FUNCTION f(arg application_types.%s) RETURNS "
+				 "application_types.%s LANGUAGE plpgsql AS $$ BEGIN RETURN arg; END $$",
+				 names[i], names[i]);
+		result = pg_query_parse_plpgsql_with_catalog(sql, catalog);
+		valid = result.error == NULL && result.plpgsql_funcs != NULL;
+		if (!valid)
+			printf("Ordinary function returning application_types.%s failed: %s\n",
+				   names[i], result.error ? result.error->message : "no function");
+		pg_query_free_plpgsql_parse_result(result);
+		if (!valid)
+			return false;
+	}
+	return true;
+}
+
+static bool
 test_catalog_aware_plpgsql_parse(void)
 {
 	TestCatalogContext context = {
 		.namespace_oid = 900001,
 		.type_oid = 900002,
+		.type_name = "state",
 		.shadow_type_oid = 900005,
 		.error = "test catalog lookup failed"
 	};
@@ -326,7 +357,7 @@ test_catalog_aware_plpgsql_parse(void)
 	valid = result.error != NULL
 		&& strstr(result.error->message, "missing_schema") != NULL;
 	pg_query_free_plpgsql_parse_result(result);
-	return valid;
+	return valid && test_shadowed_trigger_return_types(&context, &catalog);
 }
 
 static bool
