@@ -585,7 +585,6 @@ runner.mock('UnlockRelationOid', :do_nothing)
 runner.mock('AcceptInvalidationMessages', :do_nothing)
 runner.mock('ReleaseSysCache', :do_nothing)
 runner.mock('build_row_from_class', :do_nothing)
-runner.mock('get_collation_oid', 'return DEFAULT_COLLATION_OID;')
 runner.mock('plpgsql_parse_wordtype')      # Stub returning a SCALAR PLpgSQL_type carrying "<ident>%TYPE" as typname
 runner.mock('plpgsql_parse_wordrowtype')   # Stub returning a SCALAR PLpgSQL_type carrying "<ident>%rowtype" as typname
 runner.mock('plpgsql_parse_cwordtype')     # Stub returning a SCALAR PLpgSQL_type carrying "<dotted.idents>%TYPE" as typname

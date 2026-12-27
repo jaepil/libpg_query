@@ -204,6 +204,43 @@ test_shadowed_trigger_return_types(TestCatalogContext *context,
 }
 
 static bool
+test_declared_collations(const PgQueryPlpgsqlCatalog *catalog)
+{
+	const char *sql =
+		"CREATE FUNCTION f(arg text) RETURNS text LANGUAGE plpgsql AS $$ "
+		"DECLARE inherited text := arg; "
+		"local_value text COLLATE \"App.Schema\".\"Mixed.Case\" := arg; "
+		"ordinary text COLLATE Whatever; "
+		"keyword_value text COLLATE absolute; "
+		"BEGIN RETURN local_value; END $$";
+	PgQueryPlpgsqlParseResult result =
+		pg_query_parse_plpgsql_with_catalog(sql, catalog);
+	const char *data = result.plpgsql_funcs;
+	bool valid = !result.error && data &&
+		strstr(data, "\"collation_identifiers\":[\"App.Schema\",\"Mixed.Case\"]") &&
+		strstr(data, "\"collation_identifiers\":[\"whatever\"]") &&
+		strstr(data, "\"collation_identifiers\":[\"absolute\"]");
+
+	if (!valid)
+		printf("Unexpected PL/pgSQL collation identifiers in %s\n",
+			   result.error ? result.error->message : (data ? data : "(null)"));
+	pg_query_free_plpgsql_parse_result(result);
+	if (!valid)
+		return false;
+
+	result = pg_query_parse_plpgsql_with_catalog(
+		"CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ "
+		"DECLARE v integer COLLATE \"C\"; BEGIN NULL; END $$", catalog);
+	valid = result.error &&
+		strstr(result.error->message, "collations are not supported by type");
+	if (!valid)
+		printf("Expected a noncollatable type error, got %s\n",
+			   result.error ? result.error->message : "no error");
+	pg_query_free_plpgsql_parse_result(result);
+	return valid;
+}
+
+static bool
 test_catalog_aware_plpgsql_parse(void)
 {
 	TestCatalogContext context = {
@@ -357,7 +394,8 @@ test_catalog_aware_plpgsql_parse(void)
 	valid = result.error != NULL
 		&& strstr(result.error->message, "missing_schema") != NULL;
 	pg_query_free_plpgsql_parse_result(result);
-	return valid && test_shadowed_trigger_return_types(&context, &catalog);
+	return valid && test_declared_collations(&catalog) &&
+		test_shadowed_trigger_return_types(&context, &catalog);
 }
 
 static bool

@@ -1,0 +1,74 @@
+diff --git a/src/pl/plpgsql/src/pl_gram.y b/src/pl/plpgsql/src/pl_gram.y
+--- a/src/pl/plpgsql/src/pl_gram.y
++++ b/src/pl/plpgsql/src/pl_gram.y
+@@ -185,7 +185,7 @@
+ %type <boolean>	decl_const decl_notnull exit_type
+ %type <expr>	decl_defval decl_cursor_query
+ %type <dtype>	decl_datatype
+-%type <oid>		decl_collate
++%type <list>	decl_collate
+ %type <datum>	decl_cursor_args
+ %type <list>	decl_cursor_arglist
+ %type <nsitem>	decl_aliasitem
+@@ -509,12 +509,12 @@
+ 						PLpgSQL_variable	*var;
+ 
+ 						/*
+-						 * If a collation is supplied, insert it into the
++						 * Keep the explicit collation name on the
+ 						 * datatype.  We assume decl_datatype always returns
+ 						 * a freshly built struct not shared with other
+ 						 * variables.
+ 						 */
+-						if (OidIsValid($4))
++						if ($4 != NIL)
+ 						{
+ 							if (!OidIsValid($3->collation))
+ 								ereport(ERROR,
+@@ -522,7 +522,7 @@
+ 										 errmsg("collations are not supported by type %s",
+ 												format_type_be($3->typoid)),
+ 										 parser_errposition(@4)));
+-							$3->collation = $4;
++							$3->collation_name = $4;
+ 						}
+ 
+ 						var = plpgsql_build_variable($1.name, $1.lineno,
+@@ -788,20 +788,20 @@
+ 				;
+ 
+ decl_collate	:
+-					{ $$ = InvalidOid; }
++					{ $$ = NIL; }
+ 				| K_COLLATE T_WORD
+ 					{
+-						$$ = get_collation_oid(list_make1(makeString($2.ident)),
+-											   false);
++						$$ = list_make1(
++							makeString($2.ident));
+ 					}
+ 				| K_COLLATE unreserved_keyword
+ 					{
+-						$$ = get_collation_oid(list_make1(makeString(pstrdup($2))),
+-											   false);
++						$$ = list_make1(
++							makeString(pstrdup($2)));
+ 					}
+ 				| K_COLLATE T_CWORD
+ 					{
+-						$$ = get_collation_oid($2.idents, false);
++						$$ = $2.idents;
+ 					}
+ 				;
+ 
+diff --git a/src/pl/plpgsql/src/plpgsql.h b/src/pl/plpgsql/src/plpgsql.h
+--- a/src/pl/plpgsql/src/plpgsql.h
++++ b/src/pl/plpgsql/src/plpgsql.h
+@@ -216,6 +216,7 @@
+ 	bool		typbyval;
+ 	char		typtype;
+ 	Oid			collation;		/* from pg_type, but can be overridden */
++	List	   *collation_name; /* explicit SQL identifiers for catalog lookup */
+ 	bool		typisarray;		/* is "true" array, or domain over one */
+ 	int32		atttypmod;		/* typmod (taken from someplace else) */
+ 	/* Remaining fields are used only for named composite types (not RECORD) */
